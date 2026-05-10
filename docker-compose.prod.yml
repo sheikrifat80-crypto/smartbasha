@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: smartbasha-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - smartbasha-network
+    restart: unless-stopped
+
+  # MongoDB with Backup
+  mongodb:
+    image: mongo:7.0
+    container_name: smartbasha-mongo-prod
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongodb_prod_data:/data/db
+      - ./backups:/backups
+    networks:
+      - smartbasha-network
+    restart: always
+    command: mongod --auth --wiredTigerCacheSizeGB 2
+
+  # Backend
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: smartbasha-backend-prod
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/smartbasha?authSource=admin
+    networks:
+      - smartbasha-network
+    restart: always
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+
+  # Frontend
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: smartbasha-frontend-prod
+    environment:
+      NODE_ENV: production
+    networks:
+      - smartbasha-network
+    restart: always
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+volumes:
+  mongodb_prod_data:
+
+networks:
+  smartbasha-network:
+    driver: bridge
